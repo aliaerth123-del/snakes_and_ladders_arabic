@@ -1,0 +1,491 @@
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#1a0d00;font-family:'Tajawal',sans-serif;color:#fff;direction:rtl}
+  #wrap{display:flex;gap:0;min-height:700px;background:#1a0d00}
+  #board-col{flex:1;display:flex;align-items:center;justify-content:center;padding:12px}
+  #side{width:200px;background:rgba(0,0,0,0.45);border-right:1px solid rgba(255,180,60,0.2);display:flex;flex-direction:column;gap:10px;padding:14px;overflow:hidden}
+  canvas#bc{border-radius:12px;display:block}
+  .pcard{background:rgba(255,255,255,0.06);border-radius:10px;border:1px solid rgba(255,255,255,0.1);padding:10px;text-align:center}
+  .pcard.active-pc{border-color:rgba(255,200,60,0.7);background:rgba(255,200,60,0.1)}
+  .pname{font-size:14px;font-weight:700}
+  .ppos{font-size:11px;opacity:.6;margin-top:2px}
+  .pscore{font-size:22px;font-weight:900;line-height:1}
+  #dice-area{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 0}
+  #dice{width:56px;height:56px;background:linear-gradient(135deg,#fff 60%,#eee);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:32px;cursor:pointer;border:2px solid rgba(255,200,60,0.5);transition:transform .1s;user-select:none;color:#1a1a1a}
+  #dice:hover{transform:scale(1.05)}
+  #dice:active{transform:scale(.95)}
+  #roll-btn{background:linear-gradient(135deg,#e8a020,#c06010);border:none;color:#fff;font-family:'Tajawal',sans-serif;font-size:14px;font-weight:900;padding:8px 20px;border-radius:24px;cursor:pointer;width:100%}
+  #roll-btn:disabled{opacity:.4;cursor:default}
+  #log{flex:1;overflow-y:auto;font-size:11px;opacity:.75;line-height:1.6}
+  #log div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.05)}
+  #msg-bar{position:relative;height:0}
+  #msg{position:absolute;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.9);border:1.5px solid rgba(255,200,60,0.7);color:#ffd700;font-size:17px;font-weight:900;padding:10px 28px;border-radius:30px;white-space:nowrap;opacity:0;transition:opacity .4s;pointer-events:none;z-index:99;top:-40px}
+</style>
+
+<div id="wrap">
+  <div id="side">
+    <div style="text-align:center;font-size:15px;font-weight:900;color:#ffd700;padding-bottom:6px;border-bottom:1px solid rgba(255,200,60,0.2)">السلم والحية</div>
+
+    <div class="pcard active-pc" id="pc0">
+      <canvas id="av0" width="48" height="56" style="display:block;margin:0 auto 4px"></canvas>
+      <div class="pname" style="color:#4fc3f7">أحمد</div>
+      <div class="ppos" id="pp0">خانة 1</div>
+      <div class="pscore" id="ps0">0</div>
+      <div style="font-size:9px;opacity:.5">انتصارات</div>
+    </div>
+
+    <div class="pcard" id="pc1">
+      <canvas id="av1" width="48" height="56" style="display:block;margin:0 auto 4px"></canvas>
+      <div class="pname" style="color:#ef9a9a">سارة</div>
+      <div class="ppos" id="pp1">خانة 1</div>
+      <div class="pscore" id="ps1">0</div>
+      <div style="font-size:9px;opacity:.5">انتصارات</div>
+    </div>
+
+    <div id="dice-area">
+      <div id="dice">🎲</div>
+      <button id="roll-btn" onclick="rollDice()">ارمِ الحجر</button>
+    </div>
+
+    <div style="font-size:10px;opacity:.5;text-align:center">سجل اللعبة</div>
+    <div id="log"></div>
+  </div>
+
+  <div id="board-col">
+    <div id="msg-bar"><div id="msg"></div></div>
+    <canvas id="bc"></canvas>
+  </div>
+</div>
+
+<script>
+const DICE_FACES = ['','⚀','⚁','⚂','⚃','⚄','⚅'];
+
+// Board config: snakes (head→tail) and ladders (bottom→top)
+const SNAKES = {97:78, 95:56, 88:24, 62:18, 36:6, 32:10};
+const LADDERS = {4:56, 12:50, 14:55, 22:58, 41:79, 54:88, 67:94};
+
+const COLS=10, ROWS=10;
+let boardSize, cellSize;
+const bc = document.getElementById('bc');
+const ctx = bc.getContext('2d');
+
+// Players
+const players = [
+  {pos:1, name:'أحمد', color:'#29b6f6', wins:0},
+  {pos:1, name:'سارة', color:'#ef5350', wins:0}
+];
+let turn=0, rolling=false, gameOver=false;
+
+// ── Avatar drawing ─────────────────────────────────────────────
+function drawAvatar(canvasId, color, isTurn){
+  const c=document.getElementById(canvasId);
+  const x=c.getContext('2d');
+  const w=c.width,h=c.height;
+  x.clearRect(0,0,w,h);
+  // body
+  x.fillStyle=isTurn?color:color+'66';
+  x.beginPath();
+  x.moveTo(w/2-10,h-2);
+  x.quadraticCurveTo(w/2-12,h*.55,w/2-7,22);
+  x.lineTo(w/2+7,22);
+  x.quadraticCurveTo(w/2+12,h*.55,w/2+10,h-2);
+  x.closePath(); x.fill();
+  // head
+  const hg=x.createRadialGradient(w/2-2,12,0,w/2,14,11);
+  hg.addColorStop(0,'#FFCC9A'); hg.addColorStop(1,'#c8864a');
+  x.fillStyle=hg;
+  x.beginPath(); x.ellipse(w/2,14,9,10,0,0,Math.PI*2); x.fill();
+  // eyes
+  x.fillStyle='#2a1a0a';
+  [-3,3].forEach(dx=>{x.beginPath();x.arc(w/2+dx,12,1.5,0,Math.PI*2);x.fill();});
+  // smile
+  x.strokeStyle='#9a5030';x.lineWidth=1.2;x.lineCap='round';
+  x.beginPath();x.arc(w/2,15.5,3.5,.1,Math.PI-.1);x.stroke();
+  // kuffiyeh
+  x.fillStyle=isTurn?'#cc2020':'#555';
+  x.beginPath();x.ellipse(w/2,5,9,5,0,0,Math.PI*2);x.fill();
+  // drape
+  x.fillStyle=(isTurn?'#cc2020':'#555')+'cc';
+  x.beginPath();x.moveTo(w/2+8,5);x.quadraticCurveTo(w/2+15,12,w/2+9,22);x.lineTo(w/2+6,20);x.quadraticCurveTo(w/2+11,13,w/2+4,6);x.closePath();x.fill();
+  // glow ring if active
+  if(isTurn){x.strokeStyle=color;x.lineWidth=2;x.globalAlpha=.7;x.beginPath();x.arc(w/2,h*.7,12,0,Math.PI*2);x.stroke();x.globalAlpha=1;}
+}
+function refreshAvatars(){
+  drawAvatar('av0',players[0].color,turn===0);
+  drawAvatar('av1',players[1].color,turn===1);
+  document.getElementById('pc0').className='pcard'+(turn===0?' active-pc':'');
+  document.getElementById('pc1').className='pcard'+(turn===1?' active-pc':'');
+}
+refreshAvatars();
+
+// ── Board geometry ──────────────────────────────────────────────
+function cellXY(n) {
+  // n: 1-100. Row 0 = bottom (squares 1-10), row 9 = top (91-100)
+  const idx = n - 1;
+  const row = Math.floor(idx / COLS);
+  const col = idx % COLS;
+  // Odd rows (from bottom) go right-to-left
+  const realCol = (row % 2 === 0) ? col : (COLS - 1 - col);
+  const px = realCol * cellSize + cellSize / 2;
+  const py = (ROWS - 1 - row) * cellSize + cellSize / 2;
+  return { x: px + 8, y: py + 8 }; // +8 for board margin
+}
+
+function drawBoard() {
+  const M = 8; // margin
+  boardSize = Math.min(bc.width, bc.height) - M * 2;
+  cellSize = boardSize / COLS;
+
+  ctx.clearRect(0, 0, bc.width, bc.height);
+
+  // Board background – dark wood
+  ctx.fillStyle = '#3d1f00';
+  ctx.beginPath();
+  ctx.roundRect(M - 4, M - 4, boardSize + 8, boardSize + 8, 14);
+  ctx.fill();
+  ctx.strokeStyle = '#c07030';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(M - 4, M - 4, boardSize + 8, boardSize + 8, 14);
+  ctx.stroke();
+
+  // Cells
+  for (let n = 1; n <= 100; n++) {
+    const { x, y } = cellXY(n);
+    const cx = x - cellSize / 2, cy = y - cellSize / 2;
+
+    // Cell base color: alternating warm/cool tiles
+    const row = Math.floor((n - 1) / 10);
+    const col = Math.floor((n - 1) % 10);
+    const isLight = (row + col) % 2 === 0;
+
+    let fill = isLight ? '#f5dba0' : '#c8a060';
+    if (SNAKES[n]) fill = '#ff4444';
+    if (LADDERS[n]) fill = '#44cc44';
+    if (n === 100) fill = '#ffd700';
+    if (n === 1) fill = '#88ccff';
+
+    ctx.fillStyle = fill;
+    ctx.fillRect(cx, cy, cellSize, cellSize);
+
+    // Cell border
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 0.5;
+    ctx.strokeRect(cx, cy, cellSize, cellSize);
+
+    // Number
+    ctx.fillStyle = n === 100 ? '#7a4400' : (SNAKES[n] ? '#fff' : (LADDERS[n] ? '#fff' : '#5a3000'));
+    ctx.font = `bold ${cellSize * 0.22}px Tajawal`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(n, x, cy + 2);
+  }
+
+  // Draw snakes
+  for (const [head, tail] of Object.entries(SNAKES)) {
+    drawSnake(+head, +tail);
+  }
+
+  // Draw ladders
+  for (const [bottom, top] of Object.entries(LADDERS)) {
+    drawLadder(+bottom, +top);
+  }
+
+  // Draw players
+  for (let i = players.length - 1; i >= 0; i--) {
+    const p = players[i];
+    const { x, y } = cellXY(p.pos);
+    const offset = i === 0 ? -cellSize * 0.18 : cellSize * 0.18;
+    drawPlayerToken(x + offset, y, p.color, p.name[0]);
+  }
+}
+
+function drawSnake(head, tail) {
+  const h = cellXY(head), t = cellXY(tail);
+  // Bezier snake body
+  const mx = (h.x + t.x) / 2 + (Math.random() > 0.5 ? 30 : -30);
+  const my = (h.y + t.y) / 2;
+
+  // Shadow
+  ctx.save();
+  ctx.globalAlpha = 0.3;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = cellSize * 0.28;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(h.x + 2, h.y + 2);
+  ctx.quadraticCurveTo(mx + 2, my + 2, t.x + 2, t.y + 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Body gradient
+  const seg = 20;
+  for (let i = 0; i < seg; i++) {
+    const f0 = i / seg, f1 = (i + 1) / seg;
+    const bezier = (f) => {
+      const bx = (1-f)*(1-f)*h.x + 2*(1-f)*f*mx + f*f*t.x;
+      const by = (1-f)*(1-f)*h.y + 2*(1-f)*f*my + f*f*t.y;
+      return {x:bx, y:by};
+    };
+    const p0 = bezier(f0), p1 = bezier(f1);
+    const hue = 110 + i * 2;
+    ctx.strokeStyle = `hsl(${hue},80%,${40+i}%)`;
+    ctx.lineWidth = cellSize * 0.22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+
+    // Scale pattern
+    if (i % 3 === 0) {
+      ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+      ctx.lineWidth = cellSize * 0.04;
+      ctx.beginPath();
+      ctx.arc(p0.x, p0.y, cellSize * 0.08, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Head
+  ctx.fillStyle = '#1a6a10';
+  ctx.beginPath();
+  ctx.arc(h.x, h.y, cellSize * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ff0';
+  ctx.beginPath();
+  ctx.arc(h.x - 3, h.y - 2, 2.5, 0, Math.PI * 2);
+  ctx.arc(h.x + 3, h.y - 2, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Tongue
+  ctx.strokeStyle = '#f00';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(h.x, h.y + cellSize * 0.12);
+  ctx.lineTo(h.x - 3, h.y + cellSize * 0.2);
+  ctx.moveTo(h.x, h.y + cellSize * 0.12);
+  ctx.lineTo(h.x + 3, h.y + cellSize * 0.2);
+  ctx.stroke();
+}
+
+function drawLadder(bottom, top) {
+  const b = cellXY(bottom), t = cellXY(top);
+  const dx = t.x - b.x, dy = t.y - b.y;
+  const len = Math.hypot(dx, dy);
+  const nx = -dy / len * cellSize * 0.12, ny = dx / len * cellSize * 0.12;
+
+  // Rails
+  [[-1, 1]].forEach(() => {
+    [[nx, ny], [-nx, -ny]].forEach(([ox, oy]) => {
+      ctx.strokeStyle = '#c07030';
+      ctx.lineWidth = cellSize * 0.07;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(b.x + ox, b.y + oy);
+      ctx.lineTo(t.x + ox, t.y + oy);
+      ctx.stroke();
+    });
+  });
+
+  // Rungs
+  const rungs = Math.max(3, Math.round(len / (cellSize * 0.55)));
+  for (let r = 0; r <= rungs; r++) {
+    const f = r / rungs;
+    const rx = b.x + dx * f, ry = b.y + dy * f;
+    ctx.strokeStyle = '#e8a840';
+    ctx.lineWidth = cellSize * 0.055;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(rx + nx, ry + ny);
+    ctx.lineTo(rx - nx, ry - ny);
+    ctx.stroke();
+  }
+
+  // Highlight sheen
+  ctx.strokeStyle = 'rgba(255,255,150,0.25)';
+  ctx.lineWidth = cellSize * 0.025;
+  ctx.beginPath();
+  ctx.moveTo(b.x + nx * 0.5, b.y + ny * 0.5);
+  ctx.lineTo(t.x + nx * 0.5, t.y + ny * 0.5);
+  ctx.stroke();
+}
+
+function drawPlayerToken(x, y, color, letter) {
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(x + 1, y + cellSize * 0.22, cellSize * 0.16, cellSize * 0.06, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Token body
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, cellSize * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Shine
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath();
+  ctx.arc(x - cellSize * 0.07, y - cellSize * 0.07, cellSize * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Border
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, cellSize * 0.2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Letter
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${cellSize * 0.18}px Tajawal`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(letter, x, y + 1);
+}
+
+// ── Sizing ─────────────────────────────────────────────────────
+function resize() {
+  const col = document.getElementById('board-col');
+  const sz = Math.min(col.clientWidth - 24, col.clientHeight - 24, 540);
+  bc.width = sz; bc.height = sz;
+  drawBoard();
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── Dice rolling ────────────────────────────────────────────────
+let animFrame = null;
+function rollDice() {
+  if (rolling || gameOver) return;
+  rolling = true;
+  document.getElementById('roll-btn').disabled = true;
+
+  let frames = 0;
+  const maxFrames = 18;
+  const diceEl = document.getElementById('dice');
+
+  const anim = setInterval(() => {
+    const face = Math.ceil(Math.random() * 6);
+    diceEl.textContent = DICE_FACES[face];
+    frames++;
+    if (frames >= maxFrames) {
+      clearInterval(anim);
+      const result = face;
+      diceEl.textContent = DICE_FACES[result];
+      processMove(result);
+    }
+  }, 60);
+}
+
+function processMove(rolled) {
+  const p = players[turn];
+  const oldPos = p.pos;
+  let newPos = Math.min(p.pos + rolled, 100);
+  const pname = p.name;
+
+  addLog(`${pname} رمى ${rolled} — من ${oldPos} إلى ${newPos}`);
+
+  // Animate token movement
+  animateMove(turn, oldPos, newPos, () => {
+    let finalPos = newPos;
+    let event = null;
+
+    if (SNAKES[newPos]) {
+      event = 'snake';
+      finalPos = SNAKES[newPos];
+    } else if (LADDERS[newPos]) {
+      event = 'ladder';
+      finalPos = LADDERS[newPos];
+    }
+
+    if (event) {
+      setTimeout(() => {
+        animateMove(turn, newPos, finalPos, () => {
+          p.pos = finalPos;
+          document.getElementById('pp' + turn).textContent = 'خانة ' + finalPos;
+          drawBoard();
+          if (event === 'snake') {
+            showMsg('🐍 حية! نزلت إلى ' + finalPos);
+            addLog(`🐍 حية! ${pname} نزل إلى ${finalPos}`);
+          } else {
+            showMsg('🪜 سلم! صعدت إلى ' + finalPos);
+            addLog(`🪜 سلم! ${pname} صعد إلى ${finalPos}`);
+          }
+          checkWin(finalPos);
+        });
+      }, 300);
+    } else {
+      p.pos = finalPos;
+      document.getElementById('pp' + turn).textContent = 'خانة ' + finalPos;
+      drawBoard();
+      checkWin(finalPos);
+    }
+  });
+}
+
+function animateMove(playerIdx, from, to, done) {
+  const steps = [];
+  let cur = from;
+  while (cur !== to) {
+    cur += cur < to ? 1 : -1;
+    steps.push(cur);
+  }
+  if (steps.length === 0) { done(); return; }
+
+  let i = 0;
+  const iv = setInterval(() => {
+    players[playerIdx].pos = steps[i];
+    document.getElementById('pp' + playerIdx).textContent = 'خانة ' + steps[i];
+    drawBoard();
+    i++;
+    if (i >= steps.length) { clearInterval(iv); done(); }
+  }, steps.length > 10 ? 40 : 80);
+}
+
+function checkWin(pos) {
+  if (pos >= 100) {
+    gameOver = true;
+    players[turn].wins++;
+    document.getElementById('ps' + turn).textContent = players[turn].wins;
+    showMsg('🏆 فاز ' + players[turn].name + '!');
+    addLog('🏆 فاز ' + players[turn].name + '!');
+    setTimeout(resetGame, 3000);
+    return;
+  }
+  turn = 1 - turn;
+  rolling = false;
+  document.getElementById('roll-btn').disabled = false;
+  refreshAvatars();
+}
+
+function resetGame() {
+  gameOver = false;
+  rolling = false;
+  players[0].pos = 1; players[1].pos = 1;
+  document.getElementById('pp0').textContent = 'خانة 1';
+  document.getElementById('pp1').textContent = 'خانة 1';
+  drawBoard();
+  refreshAvatars();
+  document.getElementById('roll-btn').disabled = false;
+  addLog('--- جولة جديدة ---');
+}
+
+function addLog(txt) {
+  const log = document.getElementById('log');
+  const d = document.createElement('div');
+  d.textContent = txt;
+  log.prepend(d);
+  if (log.children.length > 40) log.removeChild(log.lastChild);
+}
+
+function showMsg(t) {
+  const el = document.getElementById('msg');
+  el.textContent = t; el.style.opacity = 1;
+  clearTimeout(el._t); el._t = setTimeout(() => el.style.opacity = 0, 2600);
+}
+
+addLog('اللعبة بدأت! دور أحمد');
+</script>
